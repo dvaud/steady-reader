@@ -447,6 +447,23 @@ body.away #progressHere { opacity: .75; }
 .progress.scrub #scrubLine[class=""] { opacity: .55; } /* a plain point: no pin under it */
 .scrub-tip { max-width: min(420px, calc(100vw - 16px)); }
 body:has(.progress.scrub) .foot { opacity: 0; transition: opacity .15s; } /* out of the way of the tip */
+
+/* the end of the text: the bar swells and a light runs along it, confetti flies, "The end." is ticked off */
+.progress.fete .track { overflow: hidden; transform-origin: bottom; animation: fete-bar 1.6s var(--ease); }
+.progress.fete #progressFill { opacity: 1; }
+.progress.fete .track::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 26%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, #fff 80%, var(--accent)) 60%, transparent);
+  transform: translateX(-100%); animation: fete-light .68s .08s cubic-bezier(.45, 0, .3, 1) forwards;
+}
+@keyframes fete-bar { 14%, 62% { transform: scaleY(2.5); } }
+@keyframes fete-light { to { transform: translateX(390%); } }
+.confetti { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 12; pointer-events: none; }
+.hold .tick { margin-right: .5em; vertical-align: -.14em; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hold .tick path { stroke-dasharray: 1 2; stroke-dashoffset: 1; animation: fete-tick .36s .62s var(--ease) forwards; }
+.hold.fete { animation: fete-pop .5s .6s var(--ease); }
+@keyframes fete-tick { to { stroke-dashoffset: 0; } }
+@keyframes fete-pop { 35% { transform: scale(1.07); } }
 .scrub-tip strong, .scrub-tip span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 #cursor.gone, #band.gone { visibility: hidden; }
 
@@ -639,4 +656,5 @@ body:has(.progress.scrub) .foot { opacity: 0; transition: opacity .15s; } /* out
 @media (prefers-reduced-motion: reduce) {
   #cursor, #band, #scout, #scout::before, .blk, .blk .w, #progressFill, .progress .track, .sel-pop, .sel-glide { transition: none; animation: none; }
   .ptr-nib, .ptr-halo, #scout::before { display: none; }
+  .hold .tick path { animation: none; stroke-dashoffset: 0; }
 }

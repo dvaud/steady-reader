@@ -301,6 +301,7 @@ async function openDoc(id, at) {
   const [b, w] = at || doc.pos || [0, 0];
   if (at) history.replaceState(null, "", "#doc=" + id); // opened from a bookmark
   pos = { b: Math.min(b, doc.blocks.length - 1), w };
+  feted = (pos.b > 0 || pos.w > 0) && inLastSeg(pos.b, pos.w); // opened at the end: it was finished before
   curBlockEl = null;
   requestAnimationFrame(() => {
     setPos(pos.b, pos.w, { instant: true });
@@ -582,6 +583,8 @@ function setPos(b, w, opts = {}) {
   const jumped = !showAround(b); // the text on the page was replaced: no gliding there
   const blockChanged = b !== pos.b || !curBlockEl || !curBlockEl.isConnected;
   pos = { b, w };
+  ended = false;
+  if (feted && !inLastSeg(b, w)) feted = false;
   if (blockChanged) {
     document.querySelectorAll(".blk.cur, .blk.near").forEach((el) => el.classList.remove("cur", "near"));
     curBlockEl = blockEl(b);
@@ -794,7 +797,7 @@ function countWords() {
 }
 function updateProgress() {
   const total = wordsBefore[doc.blocks.length];
-  $("#progressFill").style.width = (total ? ((wordsBefore[pos.b] + pos.w) / total) * 100 : 0) + "%";
+  $("#progressFill").style.width = (ended ? 100 : total ? ((wordsBefore[pos.b] + pos.w) / total) * 100 : 0) + "%";
   updateHere();
 }
 
@@ -1296,13 +1299,93 @@ const onEnded = (e) => {
   playing = false;
   if (!cur) return;
   const n = nextSeg(cur.b, cur.seg);
-  if (!n) { setLocked(false); setStatus("The end."); holding = false; document.body.classList.remove("reading"); scheduleRest(); return; }
+  if (!n) { setLocked(false); setStatus("The end."); holding = false; document.body.classList.remove("reading"); scheduleRest(); finish(); return; }
   const pause = n.b !== cur.b ? 220 : 40; // a breath between paragraphs
   setPos(n.b, n.seg.start);
   const token = playToken;
   setTimeout(() => { if (holding && token === playToken) startReading(); }, pause);
 };
 players.forEach((p) => p.addEventListener("ended", onEnded));
+
+/* The voice has read the last word: the progress bar fills up and a light runs along it, paper confetti
+   pops up from the bar as the light passes, and "The end." gets ticked off. Nothing to click, and it's
+   over in two seconds. With "reduce motion" on (or the screen off) there's only the tick. */
+let ended = false; // the reading ran off the end: the bar is full
+let feted = false; // celebrated this arrival at the end: hearing the last sentence again doesn't repeat it
+const TICK = '<svg class="tick" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 8.6l3.3 3.2L13 4.6" pathLength="1"/></svg>';
+const inLastSeg = (b, w) => b === doc.blocks.length - 1 && !nextSeg(b, segAt(b, w));
+function finish() {
+  ended = true;
+  updateProgress();
+  if (performance.now() >= flashUntil) $("#hintText").insertAdjacentHTML("afterbegin", TICK);
+  if (feted) return;
+  feted = true;
+  if (reducedMotion.matches || document.hidden) return;
+  for (const el of [$("#progress"), $("#hold")]) {
+    el.classList.remove("fete");
+    void el.offsetWidth; // (start the animation again if it was still running)
+    el.classList.add("fete");
+    setTimeout(() => el.classList.remove("fete"), 1700);
+  }
+  confetti();
+}
+const CONFETTI = ["#e9b44c", "#e2725b", "#4fb3a2"]; // with the theme's accent, which every other piece has
+function confetti() {
+  const W = innerWidth, H = innerHeight, k = Math.min(devicePixelRatio || 1, 2);
+  const y0 = $("#progress .track").getBoundingClientRect().bottom;
+  const cv = document.createElement("canvas");
+  cv.className = "confetti";
+  cv.width = W * k;
+  cv.height = H * k;
+  document.body.append(cv);
+  const g = cv.getContext("2d");
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const G = 1500; // px/s²
+  const n = Math.round(Math.min(130, Math.max(44, W / 11)));
+  const bits = Array.from({ length: n }, (_, i) => {
+    const x = ((i + Math.random()) / n) * W;
+    const rise = H * (0.1 + 0.42 * Math.random() ** 1.7); // most stay low, a few fly high
+    return {
+      x, y: y0, vx: rnd(-130, 130), vy: -Math.sqrt(2 * G * rise) * 1.25, // (the air takes a fifth of the height)
+      t0: 90 + (x / W) * 560 + rnd(0, 90), // as the light on the bar comes past
+      life: rnd(1100, 1800), size: rnd(5, 10), round: Math.random() < 0.25,
+      rot: rnd(0, 6.3), spin: rnd(-9, 9), flip: rnd(0, 6.3), flipSpeed: rnd(5, 13), sway: rnd(0, 6.3),
+      colour: i % 2 ? accent : CONFETTI[(i >> 1) % CONFETTI.length],
+    };
+  });
+  const start = performance.now();
+  let last = start;
+  const step = (now) => {
+    const dt = Math.min(0.034, (now - last) / 1000);
+    last = now;
+    g.setTransform(k, 0, 0, k, 0, 0);
+    g.clearRect(0, 0, W, H);
+    let alive = 0;
+    for (const p of bits) {
+      const age = now - start - p.t0;
+      if (age > p.life) continue;
+      alive++;
+      if (age < 0) continue;
+      const drag = Math.exp(-(p.vy < 0 ? 1.1 : 3.4) * dt); // up like a thrown thing, down like paper
+      p.vy = p.vy * drag + G * dt;
+      p.vx = p.vx * Math.exp(-1.4 * dt) + (p.vy > 0 ? Math.sin(p.sway + age / 170) * 260 * dt : 0);
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.spin * dt;
+      p.flip += p.flipSpeed * dt;
+      g.globalAlpha = Math.min(1, (p.life - age) / 320);
+      g.fillStyle = p.colour;
+      g.setTransform(k, 0, 0, k, p.x * k, p.y * k);
+      g.rotate(p.rot);
+      if (p.round) { g.beginPath(); g.arc(0, 0, p.size * 0.32, 0, 6.3); g.fill(); }
+      else { g.scale(1, Math.cos(p.flip)); g.fillRect(-p.size / 2, -p.size * 0.3, p.size, p.size * 0.6); } // tumbling
+    }
+    if (alive) requestAnimationFrame(step);
+    else cv.remove();
+  };
+  requestAnimationFrame(step);
+}
 
 function pauseReading() {
   playToken++;
