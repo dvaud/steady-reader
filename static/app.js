@@ -30,7 +30,8 @@ const plain = (w) => (typeof w === "string" ? w : w.map((s) => s[0]).join(""));
 
 /* ------------------------------------------------------------------ settings */
 
-const WIDTHS = { narrow: "26em", medium: "34em", wide: "42em" };
+// The text's own width (style.css .doc), in em only: 26em, 34em and 42em less 56 px of sides at the default 22 px.
+const WIDTHS = { narrow: "23.45em", medium: "31.45em", wide: "39.45em" };
 const DEFAULTS = { theme: "auto", guide: "reveal", focus: "line", width: "medium", font: "serif", size: 22, rate: 1.0, muted: false, voices: {}, libSort: "recent" };
 const settings = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem("steady.settings") || "{}"));
 const saveSettings = () => localStorage.setItem("steady.settings", JSON.stringify(settings));
@@ -698,6 +699,7 @@ function placeCursor(instant) {
   if (!el) return;
   if (nowEl !== el) { nowEl?.classList.remove("now"); el.classList.add("now"); nowEl = el; }
   markLine(el);
+  if (zoom) return; // the page is scaled while the text size glides (see startZoom): endZoom places it
   const docRect = $("#doc").getBoundingClientRect();
   const r = el.getClientRects()[0] || el.getBoundingClientRect();
   const fs = settings.size * (curBlockEl?.classList.contains("k-h1") ? 1.2 : curBlockEl?.classList.contains("k-h2") ? 1.1 : 1);
@@ -1033,30 +1035,41 @@ function endBrowsing() {
 
 /* Ctrl + scroll wheel (and a trackpad pinch, which browsers send as one): the text size. Instead of the
    browser's zoom steps it glides there, and what you're looking at stays put while the text grows or
-   shrinks around it: the word being read, or, scrolled away, the text level with the pointer. */
+   shrinks around it: the word being read, or, scrolled away, the text level with the pointer.
+   Restyling and laying out every word at each step took 50 ms or more a frame with a long document (a
+   choppy 15-20 fps), so the glide scales the page as it's drawn (#doc is its own layer: the graphics card
+   does it), and the text is laid out at its new size once, when it comes to rest. */
 const TEXT_MIN = 15, TEXT_MAX = 36;
 let ctrlDown = false; // a pinch has ctrlKey set without the Ctrl key being pressed
 addEventListener("keydown", (e) => { if (e.key === "Control") ctrlDown = true; }, true);
 addEventListener("keyup", (e) => { if (e.key === "Control") ctrlDown = false; }, true);
 addEventListener("blur", () => (ctrlDown = false));
-let zoom = null; // {target, y, t, frame, idle, done, label}
+let zoom = null; // {base, target, shown, k (the scale shown), oy, t, frame, idle, done, label}
 addEventListener("wheel", (e) => {
   if (!e.ctrlKey || !doc || $("#reader").hidden) return; // the library page keeps the browser's zoom
   e.preventDefault();
   e.stopPropagation(); // not a scroll: the page doesn't start browsing
   const d = Math.max(-300, Math.min(300, e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1)));
   const pinch = !ctrlDown && e.deltaMode === 0 && Math.abs(d) < 50;
-  zoom ||= { target: settings.size, frame: 0 };
+  zoom ||= startZoom(e.clientY);
   // a pinch follows the fingers; a wheel notch (about 100) is about 8%
   zoom.target = Math.max(TEXT_MIN, Math.min(TEXT_MAX, zoom.target * Math.exp(-d * (pinch ? 0.01 : 0.00077))));
-  const sr = $("#stage").getBoundingClientRect();
-  zoom.y = e.clientY > sr.top && e.clientY < sr.bottom ? e.clientY : sr.top + sr.height / 2;
   zoom.done = false;
   clearTimeout(zoom.idle);
   const z = zoom;
   z.idle = setTimeout(() => { z.target = Math.round(z.target); z.done = true; kickZoom(); }, 150); // settle on a whole size
   kickZoom();
 }, { capture: true, passive: false });
+// The page scales around the word being read, or, scrolled away, the pointer's height; across, around the
+// column's middle, which is where the text grows from when it's laid out again.
+function startZoom(clientY) {
+  const docEl = $("#doc"), sr = $("#stage").getBoundingClientRect(), dr = docEl.getBoundingClientRect();
+  let y = clientY > sr.top && clientY < sr.bottom ? clientY : sr.top + sr.height / 2;
+  const w = !document.body.classList.contains("browsing") && wordEl(pos.b, pos.w);
+  if (w) { const r = w.getBoundingClientRect(); y = (r.top + r.bottom) / 2; }
+  docEl.style.transformOrigin = `${dr.width / 2}px ${y - dr.top}px`;
+  return { base: settings.size, target: settings.size, shown: settings.size, k: 1, oy: y - dr.top, frame: 0 };
+}
 function kickZoom() {
   if (zoom.frame) return;
   zoom.t = performance.now();
@@ -1065,25 +1078,16 @@ function kickZoom() {
 function zoomFrame() {
   const z = zoom;
   z.frame = 0;
-  if (!doc || $("#reader").hidden) { settings.size = z.target = Math.round(z.target); return endZoom(); }
-  const a = zoomAnchor(z.y), r0 = a?.el.getBoundingClientRect();
+  if (!doc || $("#reader").hidden) { z.shown = z.target = Math.round(z.target); return endZoom(); }
   const now = performance.now(), dt = Math.min(50, now - z.t);
   z.t = now;
-  let size = settings.size + (z.target - settings.size) * (1 - Math.exp(-dt / 55));
-  if (Math.abs(z.target - size) < 0.02) size = z.target;
-  settings.size = size;
-  document.documentElement.style.setProperty("--read-size", size + "px");
-  if (a) { // put the anchor's point back where it was
-    const r1 = a.el.getBoundingClientRect(), f = (a.y - r0.top) / (r0.height || 1);
-    shiftScroll(r1.top + f * r1.height - a.y);
-  }
-  resetLine();
-  placeCursor(true);
-  markBookmarks();
-  refreshScout(true);
-  const label = `Text ${Math.round(size)} px`;
+  z.shown += (z.target - z.shown) * (1 - Math.exp(-dt / 55));
+  if (Math.abs(z.target - z.shown) < 0.02) z.shown = z.target;
+  z.k = z.shown / z.base;
+  $("#doc").style.scale = z.k;
+  const label = `Text ${Math.round(z.shown)} px`;
   if (label !== z.label) flash((z.label = label));
-  if (size !== z.target) z.frame = requestAnimationFrame(zoomFrame);
+  if (z.shown !== z.target) z.frame = requestAnimationFrame(zoomFrame);
   else if (z.done) endZoom();
 }
 function zoomAnchor(y) {
@@ -1096,13 +1100,25 @@ function zoomAnchor(y) {
   while (lo < hi) { const mid = (lo + hi) >> 1; if (blockEl(mid).getBoundingClientRect().bottom < y) lo = mid + 1; else hi = mid; }
   return blockEl(lo) ? { el: blockEl(lo), y } : null;
 }
+// At rest: the text laid out at its new size, with what you're looking at where the scaled page showed it.
 function endZoom() {
-  clearTimeout(zoom.idle);
-  cancelAnimationFrame(zoom.frame);
+  const z = zoom, docEl = $("#doc"), open = !$("#reader").hidden;
+  clearTimeout(z.idle);
+  cancelAnimationFrame(z.frame);
+  const a = open && z.target !== z.base && zoomAnchor(docEl.getBoundingClientRect().top + z.k * z.oy);
+  const r0 = a && a.el.getBoundingClientRect();
   zoom = null;
+  docEl.style.scale = docEl.style.transformOrigin = "";
+  settings.size = z.target;
   saveSettings();
   applyLook();
-  if (!$("#reader").hidden && !document.body.classList.contains("browsing")) centerView(); // paragraph focus: centre it again
+  if (!open) return;
+  if (a) { const r1 = a.el.getBoundingClientRect(), f = (a.y - r0.top) / (r0.height || 1); shiftScroll(r1.top + f * r1.height - a.y); }
+  resetLine();
+  placeCursor(true);
+  markBookmarks();
+  refreshScout(true);
+  if (!document.body.classList.contains("browsing")) centerView(); // paragraph focus: centre it again
 }
 
 // Click a word (or the space right beside it) to read from there. The jump waits a moment, in case
@@ -1722,11 +1738,12 @@ function wordBox(el, pyHint, fullPill = false) {
   const padX = (isReveal ? 0.16 : 0.04) * fs;
   const padY = 0.05 * fs;
   const pacerH = Math.max(2.5, Math.round(fs * 0.13 * 2) / 2);
+  const k = zoom ? zoom.k : 1; // the page is scaled while the text size glides
   return {
-    x: r.left - docRect.left - padX,
-    y: isReveal ? r.top - docRect.top - padY : r.bottom - docRect.top,
-    w: r.width + padX * 2,
-    h: isReveal ? r.height + padY * 2 : Math.max(1.5, Math.round(pacerH * 0.6 * 2) / 2),
+    x: (r.left - docRect.left) / k - padX,
+    y: isReveal ? (r.top - docRect.top) / k - padY : (r.bottom - docRect.top) / k,
+    w: r.width / k + padX * 2,
+    h: isReveal ? r.height / k + padY * 2 : Math.max(1.5, Math.round(pacerH * 0.6 * 2) / 2),
   };
 }
 

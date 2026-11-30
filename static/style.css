@@ -177,7 +177,9 @@ body.reading:not(.pointer-active):not(.peeking) .bar { opacity: 0; }
 .doc {
   position: relative;
   will-change: transform; /* its own layer, so the sub-pixel nudge while gliding (setScroll) is smooth */
-  max-width: var(--measure, 34em); margin: 0 auto; padding: 47vh 28px 50vh;
+  /* --measure is the text's own width (the sides are padding outside it), so text of any size breaks
+     its lines in the same places: app.js scales the page while the text size glides (startZoom) */
+  box-sizing: content-box; max-width: var(--measure, 31.45em); margin: 0 auto; padding: 47vh 28px 50vh;
   font-family: var(--read-font); font-size: var(--read-size); line-height: 1.68;
   font-weight: 400; letter-spacing: .003em;
   font-kerning: normal; font-variant-ligatures: common-ligatures;
