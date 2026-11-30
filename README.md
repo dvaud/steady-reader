@@ -64,6 +64,7 @@ Drop a file onto the page, paste a link, or paste any text (⌘V on the library 
 | ← / → | previous / next sentence |
 | ↑ / ↓ | previous / next paragraph |
 | left / right **Shift** | slower / faster (0.5× – 4×); hold to keep changing |
+| **Ctrl** + scroll wheel | bigger / smaller text (a trackpad pinch too, except in Safari) |
 | M | mute (the highlight keeps its pace) |
 | play / pause on headphones or the keyboard | start / stop hands-free reading |
 | O, or click the title | contents and bookmarks: jump to a heading or a bookmark |

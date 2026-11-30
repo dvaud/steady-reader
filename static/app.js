@@ -1031,6 +1031,80 @@ function endBrowsing() {
   updateHere();
 }
 
+/* Ctrl + scroll wheel (and a trackpad pinch, which browsers send as one): the text size. Instead of the
+   browser's zoom steps it glides there, and what you're looking at stays put while the text grows or
+   shrinks around it: the word being read, or, scrolled away, the text level with the pointer. */
+const TEXT_MIN = 15, TEXT_MAX = 36;
+let ctrlDown = false; // a pinch has ctrlKey set without the Ctrl key being pressed
+addEventListener("keydown", (e) => { if (e.key === "Control") ctrlDown = true; }, true);
+addEventListener("keyup", (e) => { if (e.key === "Control") ctrlDown = false; }, true);
+addEventListener("blur", () => (ctrlDown = false));
+let zoom = null; // {target, y, t, frame, idle, done, label}
+addEventListener("wheel", (e) => {
+  if (!e.ctrlKey || !doc || $("#reader").hidden) return; // the library page keeps the browser's zoom
+  e.preventDefault();
+  e.stopPropagation(); // not a scroll: the page doesn't start browsing
+  const d = Math.max(-300, Math.min(300, e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1)));
+  const pinch = !ctrlDown && e.deltaMode === 0 && Math.abs(d) < 50;
+  zoom ||= { target: settings.size, frame: 0 };
+  // a pinch follows the fingers; a wheel notch (about 100) is about 8%
+  zoom.target = Math.max(TEXT_MIN, Math.min(TEXT_MAX, zoom.target * Math.exp(-d * (pinch ? 0.01 : 0.00077))));
+  const sr = $("#stage").getBoundingClientRect();
+  zoom.y = e.clientY > sr.top && e.clientY < sr.bottom ? e.clientY : sr.top + sr.height / 2;
+  zoom.done = false;
+  clearTimeout(zoom.idle);
+  const z = zoom;
+  z.idle = setTimeout(() => { z.target = Math.round(z.target); z.done = true; kickZoom(); }, 150); // settle on a whole size
+  kickZoom();
+}, { capture: true, passive: false });
+function kickZoom() {
+  if (zoom.frame) return;
+  zoom.t = performance.now();
+  zoom.frame = requestAnimationFrame(zoomFrame);
+}
+function zoomFrame() {
+  const z = zoom;
+  z.frame = 0;
+  if (!doc || $("#reader").hidden) { settings.size = z.target = Math.round(z.target); return endZoom(); }
+  const a = zoomAnchor(z.y), r0 = a?.el.getBoundingClientRect();
+  const now = performance.now(), dt = Math.min(50, now - z.t);
+  z.t = now;
+  let size = settings.size + (z.target - settings.size) * (1 - Math.exp(-dt / 55));
+  if (Math.abs(z.target - size) < 0.02) size = z.target;
+  settings.size = size;
+  document.documentElement.style.setProperty("--read-size", size + "px");
+  if (a) { // put the anchor's point back where it was
+    const r1 = a.el.getBoundingClientRect(), f = (a.y - r0.top) / (r0.height || 1);
+    shiftScroll(r1.top + f * r1.height - a.y);
+  }
+  resetLine();
+  placeCursor(true);
+  markBookmarks();
+  refreshScout(true);
+  const label = `Text ${Math.round(size)} px`;
+  if (label !== z.label) flash((z.label = label));
+  if (size !== z.target) z.frame = requestAnimationFrame(zoomFrame);
+  else if (z.done) endZoom();
+}
+function zoomAnchor(y) {
+  if (!document.body.classList.contains("browsing")) {
+    const w = wordEl(pos.b, pos.w);
+    if (w) { const r = w.getBoundingClientRect(); return { el: w, y: (r.top + r.bottom) / 2 }; }
+  }
+  if (shown.to < shown.from) return null;
+  let lo = parts[shown.from].start, hi = parts[shown.to].end - 1; // the first paragraph on the page reaching y
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (blockEl(mid).getBoundingClientRect().bottom < y) lo = mid + 1; else hi = mid; }
+  return blockEl(lo) ? { el: blockEl(lo), y } : null;
+}
+function endZoom() {
+  clearTimeout(zoom.idle);
+  cancelAnimationFrame(zoom.frame);
+  zoom = null;
+  saveSettings();
+  applyLook();
+  if (!$("#reader").hidden && !document.body.classList.contains("browsing")) centerView(); // paragraph focus: centre it again
+}
+
 // Click a word (or the space right beside it) to read from there. The jump waits a moment, in case
 // it's a double-click selecting the word (jumping first would scroll the word away from the second click).
 let clickTimer = null;
