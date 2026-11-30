@@ -59,6 +59,25 @@
   --accent: #9aa6ff;
   --shadow: 0 10px 40px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .3);
 }
+/* Dusk: Sepia's warm paper and ink, at night */
+[data-theme="dusk"] {
+  --bg: #1d1813;
+  --fg: #e6d9c2;
+  --muted: #8a7b66;
+  --line: rgba(230, 217, 194, .14);
+  --soft: rgba(230, 217, 194, .06);
+  --panel: #282119;
+  --pacer-glow: rgba(176, 163, 240, .26);
+  --mark-mix: 40%;
+  --band: rgba(230, 217, 194, .05);
+  --band-ring: rgba(230, 217, 194, .065);
+  --reveal: linear-gradient(180deg, rgba(255, 238, 210, .13) 0%, rgba(255, 238, 210, .05) 55%, rgba(255, 238, 210, .08) 100%);
+  --reveal-shadow: inset 0 1px 0 rgba(255, 240, 215, .18), inset 0 -1px 0 rgba(0, 0, 0, .26), 0 2px 6px rgba(0, 0, 0, .4), 0 4px 14px -2px rgba(0, 0, 0, .34), 0 0 0 1px rgba(255, 238, 210, .12);
+  --scout-bg: rgba(176, 163, 240, .07);
+  --scout-ring: rgba(176, 163, 240, .16);
+  --accent: #b0a3f0;
+  --shadow: 0 10px 40px rgba(0, 0, 0, .5), 0 1px 3px rgba(0, 0, 0, .32);
+}
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -506,7 +525,7 @@ body:has(.progress.scrub) .foot { opacity: 0; transition: opacity .15s; } /* out
   transition: opacity .22s var(--ease), transform .22s var(--ease), background-color .18s var(--ease);
   animation: pop .16s var(--ease);
 }
-[data-theme="dark"] .sel-pop {
+[data-theme="dark"] .sel-pop, [data-theme="dusk"] .sel-pop {
   background: color-mix(in srgb, var(--panel) 74%, transparent);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 6px 20px -2px rgba(0, 0, 0, .48), 0 0 0 1px var(--line);
 }
@@ -535,7 +554,7 @@ body:has(.progress.scrub) .foot { opacity: 0; transition: opacity .15s; } /* out
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45);
   transition: transform .18s var(--ease), width .18s var(--ease), height .18s var(--ease), opacity .14s var(--ease);
 }
-[data-theme="dark"] .sel-glide { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
+[data-theme="dark"] .sel-glide, [data-theme="dusk"] .sel-glide { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
 .sel-pop.stack .sel-glide { border-radius: 9px; }
 .sel-glide.on { opacity: 1; }
 .sel-glide.jump { transition: opacity .14s var(--ease); }
